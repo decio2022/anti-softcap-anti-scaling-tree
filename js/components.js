@@ -578,11 +578,16 @@ function loadVue() {
 		`
 	})
 
-	// Sandbox layer panel: set any layer's points and grant/remove upgrades (see js/layers/sandbox.js)
+	// Sandbox layer panel: set points/resources, grant/remove upgrades and milestones,
+	// max/clear challenges, buyables, achievements, unlocks and game speed (see js/layers/sandbox.js)
 	Vue.component('sandbox-panel', {
 		data() { return {
 			pointTargets: SANDBOX_POINT_TARGETS,
 			upgradeLayers: SANDBOX_UPGRADE_LAYERS,
+			resourceTargets: SANDBOX_RESOURCE_TARGETS.map(function (r) { return { layer: r[0], field: r[1], key: r[0] + "." + r[1], label: r[0] + " · " + r[1] } }),
+			milestoneLayers: SANDBOX_MILESTONE_LAYERS,
+			challengeLayers: SANDBOX_CHALLENGE_LAYERS,
+			buyableLayers: SANDBOX_BUYABLE_LAYERS,
 		}},
 		template: `
 		<div class="sandboxPanel">
@@ -611,6 +616,78 @@ function loadVue() {
 					</td>
 				</tr>
 			</table>
+			<h2>Extra resources</h2>
+			<table>
+				<tr v-for="res in resourceTargets">
+					<td><b>{{res.label}}</b></td>
+					<td>Current: {{formatWhole(player[res.layer][res.field])}}</td>
+					<td><input class="sandboxInput" v-model="player.sandbox.resourceInput[res.key]" placeholder="Amount (e.g. 1e100)"></td>
+					<td>
+						<button class="tabButton" v-on:click="sandboxSetResource(res.layer, res.field, 'set')">Set</button>
+						<button class="tabButton" v-on:click="sandboxSetResource(res.layer, res.field, 'add')">Add</button>
+					</td>
+				</tr>
+			</table>
+			<h2>Milestones</h2>
+			<table>
+				<tr v-for="key in milestoneLayers">
+					<td><b>{{key}}</b></td>
+					<td>Owned: {{player[key].milestones ? player[key].milestones.length : 0}}</td>
+					<td>
+						<button class="tabButton" v-on:click="sandboxGrantAllMilestones(key)">Grant All</button>
+						<button class="tabButton" v-on:click="sandboxClearMilestones(key)">Clear</button>
+					</td>
+				</tr>
+			</table>
+			<h2>Challenges</h2>
+			<table>
+				<tr v-for="key in challengeLayers">
+					<td><b>{{key}}</b></td>
+					<td>
+						<button class="tabButton" v-on:click="sandboxMaxChallenges(key)">Max completions</button>
+						<button class="tabButton" v-on:click="sandboxClearChallenges(key)">Clear</button>
+					</td>
+				</tr>
+			</table>
+			<h2>Buyables</h2>
+			<table>
+				<tr v-for="key in buyableLayers">
+					<td><b>{{key}}</b></td>
+					<td>
+						<button class="tabButton" v-on:click="sandboxSetBuyablesToLimit(key)">Set to limit</button>
+						<button class="tabButton" v-on:click="sandboxAddBuyables(key)">+100 all</button>
+						<button class="tabButton" v-on:click="sandboxResetBuyables(key)">Reset to 0</button>
+					</td>
+				</tr>
+			</table>
+			<h2>Achievements, unlocks &amp; speed</h2>
+			<table>
+				<tr>
+					<td><b>Achievements</b></td>
+					<td>Granted: {{player.ac && player.ac.achievements ? player.ac.achievements.length : 0}}</td>
+					<td>
+						<button class="tabButton" v-on:click="sandboxGrantAllAchievements()">Grant All</button>
+						<button class="tabButton" v-on:click="sandboxClearAchievements()">Clear</button>
+					</td>
+				</tr>
+				<tr>
+					<td><b>Layers</b></td>
+					<td></td>
+					<td><button class="tabButton" v-on:click="sandboxUnlockAllLayers()">Unlock all layers</button></td>
+				</tr>
+				<tr>
+					<td><b>Game speed</b></td>
+					<td>Current: {{player.devSpeed === undefined ? 1 : player.devSpeed}}x</td>
+					<td>
+						<button class="tabButton" v-on:click="sandboxSetSpeed(0)">Pause</button>
+						<button class="tabButton" v-on:click="sandboxSetSpeed(1)">1x</button>
+						<button class="tabButton" v-on:click="sandboxSetSpeed(10)">10x</button>
+						<button class="tabButton" v-on:click="sandboxSetSpeed(100)">100x</button>
+						<button class="tabButton" v-on:click="sandboxSetSpeed(1000)">1000x</button>
+					</td>
+				</tr>
+			</table>
+			<p>Game speed multiplies tick speed and is saved with your save — set it back to 1x (or Pause) when done testing.</p>
 		</div>
 		`
 	})
@@ -745,6 +822,18 @@ function loadVue() {
 			sandboxGrantUpgrades,
 			sandboxRemoveUpgrades,
 			sandboxGrantAllUpgrades,
+			sandboxSetResource,
+			sandboxGrantAllMilestones,
+			sandboxClearMilestones,
+			sandboxGrantAllAchievements,
+			sandboxClearAchievements,
+			sandboxMaxChallenges,
+			sandboxClearChallenges,
+			sandboxSetBuyablesToLimit,
+			sandboxAddBuyables,
+			sandboxResetBuyables,
+			sandboxUnlockAllLayers,
+			sandboxSetSpeed,
 			guideNextSteps,
 		},
 	})
