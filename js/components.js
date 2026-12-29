@@ -632,6 +632,14 @@ function loadVue() {
 					<div class="guideBarOuter"><div class="guideBarInner" v-bind:style="{width: guide.completion.percent + '%'}"></div></div>
 					<div class="guideBreakdown" v-if="guide.completion.breakdown">{{guide.completion.breakdown}}</div>
 				</div>
+				<div class="guidePreZ" v-if="guide.preZ">
+					<div class="guidePreZTitle"><b>Before next Z (Z={{guide.preZ.zp}}):</b> {{guide.preZ.done}}/{{guide.preZ.total}} maxed here — {{guide.preZ.remaining}} left</div>
+					<div class="guideBreakdown" v-if="guide.preZ.breakdown">{{guide.preZ.breakdown}}</div>
+					<ul class="guidePreZItems" v-if="guide.preZ.items && guide.preZ.items.length">
+						<li v-for="(item, i) in guide.preZ.items" v-bind:key="'pz' + i">{{item}}</li>
+					</ul>
+					<div class="guidePreZVerdict" v-if="guide.preZ.verdict">{{guide.preZ.verdict}}</div>
+				</div>
 				<div class="guideCurrentLabel">Next step:</div>
 				<div class="guideCurrent">{{guide.current}}</div>
 				<ol class="guideSteps">
