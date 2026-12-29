@@ -16,6 +16,14 @@
 	transform: none;
 }
 
+/* Same for upgrade and buyable buttons: hovering must not grow
+   them (.can:hover scales them in general-style.css). The hover
+   glow (box-shadow) still applies; only the scaling is removed. */
+.upgrade.can:hover, .upg.can:hover, .buyable.can:hover,
+.upgrade:hover, .upg:hover, .buyable:hover {
+	transform: none;
+}
+
 /* Reset formula shown in place of the reset button when the
    layer's gain is auto-generated (passive generation on).
    Styled like the hover tooltip, but always visible. */
