@@ -196,6 +196,134 @@ function guideCompletion() {
     return { done: done, total: total, remaining: Math.max(0, total - done), percent: percent, breakdown: parts.join(" • ") }
 }
 
+function guideChallengeLimit(layer, id) {
+    try {
+        var lv = tmp[layer] && tmp[layer].challenges && tmp[layer].challenges[id] && tmp[layer].challenges[id].completionLimit
+        var ln = Number(lv && lv.toNumber ? lv.toNumber() : lv)
+        if (isFinite(ln) && ln > 0 && ln <= 1000) return Math.floor(ln)
+    } catch (e) {}
+    return 1
+}
+
+function guideLayerOrderIndex(L) {
+    if (L === "Z") return 10
+    return GUIDE_LAYER_ORDER.indexOf(L)
+}
+
+// Layers an achievement's done() depends on, e.g. player.B.total,
+// upg("E", 11), mil("Z", 4) - used to tell whether it is obtainable
+// before the next Z increase (only depends on reached layers).
+function guideAchievementRefs(item) {
+    var refs = []
+    try {
+        var src = item && item.done && item.done.toString ? item.done.toString() : ""
+        var re = /(?:player\.|layers\.)([A-JZ])\b|(?:upg|mil|ch|hasUpgrade|hasMilestone|hasChallenge|upgradeEffect|buyableEffect|challengeEffect|gba|ccomp)\(\s*["']([A-JZ])["']/g
+        var m
+        while ((m = re.exec(src)) !== null) {
+            var L = m[1] || m[2]
+            if (L && refs.indexOf(L) < 0) refs.push(L)
+        }
+    } catch (e) {}
+    return refs
+}
+
+// Compare what the player already has against the maximum that is
+// obtainable before the next Z increase: every upgrade, milestone
+// and challenge completion in the layers reached so far (at the
+// current Z point count), plus achievements depending only on
+// those layers. Z milestones themselves need the next Z point, so
+// they are not counted here.
+function guideMaxBeforeZ(focusIdx) {
+    var out = { zp: 0, nextZAt: null, canResetZ: false, done: 0, total: 0, remaining: 0, breakdown: "", items: [], verdict: "" }
+    try {
+        var zp = 0
+        try { zp = Math.floor(player.Z.points.toNumber()) } catch (e) {}
+        if (!(zp >= 0)) zp = 0
+        out.zp = zp
+        try {
+            out.canResetZ = !!(tmp.Z && tmp.Z.canReset)
+            if (tmp.Z && tmp.Z.nextAt !== undefined && tmp.Z.nextAt !== null) {
+                var naText = formatWhole(tmp.Z.nextAt)
+                if (naText && naText !== "Infinity" && naText !== "NaN") out.nextZAt = naText
+            }
+        } catch (e) {}
+
+        var upDone = 0, upTotal = 0, msDone = 0, msTotal = 0, chDone = 0, chTotal = 0, acDone = 0, acTotal = 0
+        var items = []
+        for (var i = 0; i <= focusIdx && i < GUIDE_LAYER_ORDER.length; i++) {
+            var L = GUIDE_LAYER_ORDER[i]
+            if (!layers[L] || !player[L]) continue
+            var ups = layers[L].upgrades
+            if (ups) for (var uid in ups) {
+                var uItem = ups[uid]
+                if (!uItem || typeof uItem !== "object" || Array.isArray(uItem)) continue
+                upTotal++
+                var uDone = false
+                try { uDone = hasUpgrade(L, uid) } catch (e) {}
+                if (uDone) upDone++; else items.push(guideItemName(L, uItem, uid) + " (" + L + " upgrade)")
+            }
+            var mss = layers[L].milestones
+            if (mss) for (var mid in mss) {
+                var mItem = mss[mid]
+                if (!mItem || typeof mItem !== "object" || Array.isArray(mItem)) continue
+                msTotal++
+                var mDone = false
+                try { mDone = hasMilestone(L, mid) } catch (e) {}
+                if (mDone) { msDone++; continue }
+                var req = ""
+                try {
+                    req = guideStripText(run(mItem.requirementDescription, mItem))
+                    if (req.length > 70) req = req.slice(0, 70) + "…"
+                } catch (e) {}
+                items.push(L + " milestone" + (req ? ": " + req : ""))
+            }
+            var chs = layers[L].challenges
+            if (chs) for (var cid in chs) {
+                var cItem = chs[cid]
+                if (!cItem || typeof cItem !== "object" || Array.isArray(cItem)) continue
+                var limit = guideChallengeLimit(L, cid)
+                var comp = 0
+                try {
+                    comp = Number(player[L].challenges && player[L].challenges[cid])
+                    if (isNaN(comp) || comp < 0) comp = 0
+                } catch (e) {}
+                chTotal += limit
+                chDone += Math.min(limit, comp)
+                var left = limit - Math.min(limit, comp)
+                if (left > 0) items.push(guideItemName(L, cItem, cid) + " (" + L + " challenge)" + (left > 1 ? " — " + left + " completions left" : ""))
+            }
+        }
+        try {
+            var acs = layers.ac && layers.ac.achievements
+            if (acs) for (var aid in acs) {
+                var aItem = acs[aid]
+                if (!aItem || typeof aItem !== "object" || Array.isArray(aItem)) continue
+                var aDone = false
+                try { aDone = hasAchievement("ac", aid) } catch (e) {}
+                var refs = guideAchievementRefs(aItem)
+                var inScope = true
+                for (var r = 0; r < refs.length; r++)
+                    if (guideLayerOrderIndex(refs[r]) > focusIdx) { inScope = false; break }
+                if (inScope) {
+                    acTotal++
+                    if (aDone) acDone++; else items.push(guideItemName("ac", aItem, aid) + " (achievement)")
+                } else if (aDone) { acTotal++; acDone++ }
+            }
+        } catch (e) {}
+
+        out.done = upDone + msDone + chDone + acDone
+        out.total = upTotal + msTotal + chTotal + acTotal
+        out.remaining = Math.max(0, out.total - out.done)
+        out.breakdown = "Upgrades " + upDone + "/" + upTotal + " • Milestones " + msDone + "/" + msTotal + " • Challenges " + chDone + "/" + chTotal + " • Achievements " + acDone + "/" + acTotal
+        out.items = items.slice(0, 6)
+        if (zp >= 50) out.verdict = "Maximum Z (50) reached — only endgame pushing remains."
+        else if (out.remaining === 0) out.verdict = "✅ Maxed everything obtainable at Z=" + zp + " in your reached layers" + (out.nextZAt ? " — next Z (" + (zp + 1) + ") at " + out.nextZAt + " points. Increasing Z is safe." : ". Increasing Z is safe.")
+        else if (out.canResetZ) out.verdict = "⚠️ You can increase Z now, but " + out.remaining + " obtainable steps remain at Z=" + zp + " — max them first; increasing Z resets A-H progress."
+        else out.verdict = "At Z=" + zp + ", " + out.remaining + " obtainable steps remain in this run before the next Z" + (out.nextZAt ? " (" + out.nextZAt + " points)" : "") + "."
+    } catch (e) {}
+    return out
+}
+
 function guideNextSteps() {
     var steps = []
     var seen = {}
@@ -203,6 +331,7 @@ function guideNextSteps() {
     var furthest = "none yet"
     var tip = ""
     var completion = { done: 0, total: 0, remaining: 0, percent: 0, breakdown: "" }
+    var preZ = { zp: 0, nextZAt: null, canResetZ: false, done: 0, total: 0, remaining: 0, breakdown: "", items: [], verdict: "" }
     function addStep(s) {
         if (!s || seen[s]) return
         seen[s] = 1
@@ -217,6 +346,7 @@ function guideNextSteps() {
         if (focusIdx < 0) focusIdx = 0
         focus = order[focusIdx]
         var nextLayer = focusIdx + 1 < order.length ? order[focusIdx + 1] : "Z"
+        try { preZ = guideMaxBeforeZ(focusIdx) } catch (e) {}
 
         // 1) A challenge the player is currently inside.
         for (var li = 0; li < order.length; li++) {
@@ -238,6 +368,18 @@ function guideNextSteps() {
         try {
             if (tmp[nextLayer] && tmp[nextLayer].canReset && !guideLayerReached(nextLayer))
                 addStep("RESET NOW for " + formatWhole(tmp[nextLayer].resetGain) + " " + tmp[nextLayer].resource + " — this unlocks the " + nextLayer + " layer!")
+        } catch (e) {}
+
+        // 2b) Before-next-Z comparison: max out this Z tier first.
+        try {
+            if (preZ.zp < 50 && preZ.canResetZ) {
+                if (preZ.remaining === 0)
+                    addStep("MAXED everything obtainable before next Z at Z=" + preZ.zp + " — increase Z now (reset for Z=" + (preZ.zp + 1) + ")!")
+                else
+                    addStep("Before increasing Z: still " + preZ.remaining + " obtainable steps at Z=" + preZ.zp + " (" + preZ.breakdown + ") — max those first, increasing Z resets A-H progress")
+            } else if (preZ.zp < 50 && preZ.remaining === 0) {
+                addStep("Maxed everything obtainable at Z=" + preZ.zp + " in your reached layers" + (preZ.nextZAt ? " — next goal is reaching " + preZ.nextZAt + " points for Z=" + (preZ.zp + 1) : ""))
+            }
         } catch (e) {}
 
         // 3) Affordable upgrades in the current layer.
@@ -298,7 +440,7 @@ function guideNextSteps() {
         }
         try { completion = guideCompletion() } catch (e) {}
         var progress = "Furthest layer reached: " + furthest + " • Upgrades owned: " + upCount + " • Milestones: " + msCount + " • Challenge completions: " + chCount
-        return { focus: focus, current: steps[0], steps: steps.slice(0, 8), progress: progress, tip: tip, completion: completion }
+        return { focus: focus, current: steps[0], steps: steps.slice(0, 8), progress: progress, tip: tip, completion: completion, preZ: preZ }
     } catch (e) {
         try { completion = guideCompletion() } catch (e2) {}
         return {
@@ -308,6 +450,7 @@ function guideNextSteps() {
             progress: "Furthest layer reached: " + furthest,
             tip: tip,
             completion: completion,
+            preZ: preZ,
         }
     }
 }

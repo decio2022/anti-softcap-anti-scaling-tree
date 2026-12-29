@@ -270,20 +270,143 @@ function fallbackUpgradeTooltip(layer, id) {
     return parts.join("<br>") + improverSuffix(improvers)
 }
 
+function ftBuyableNum(v) {
+    try {
+        if (v === undefined || v === null) return null
+        var d = n(v)
+        return d.eq(d) ? d : null
+    } catch (e) { return null }
+}
+
+// Call a buyable cost/effect function as a method (so wrappers that
+// use this.layer/this.id work) at a specific amount, safely.
+function ftBuyableEval(item, prop, arg) {
+    try {
+        if (!item || !isFunction(item[prop])) return null
+        return ftBuyableNum(item[prop](arg))
+    } catch (e) { return null }
+}
+
+// Distinct cost exponents used with x in the live cost function,
+// e.g. Decimal.pow(4, x.pow(1.1)) -> ["1.1"] (comments stripped).
+// A cost function with several conditional branches can contain more
+// than one; ftBuyableLive disambiguates using live costs.
+function ftBuyableCostExponent(item) {
+    try {
+        var fn = item.actualCostFunction || item.cost
+        if (!isFunction(fn)) return null
+        var src = fn.toString().replace(/\/\*[\s\S]*?\*\//g, "")
+        var found = []
+        var res = [src.match(/x\.pow\(\s*([\d.]+)\s*\)/g), src.match(/pow\(\s*x\s*,\s*([\d.]+)\s*\)/g), src.match(/x\s*\^\s*\(?\s*([\d.]+)/g)]
+        for (var i = 0; i < res.length; i++) {
+            if (!res[i]) continue
+            for (var j = 0; j < res[i].length; j++) {
+                var m = res[i][j].match(/([\d.]+)\s*\)?$/) || res[i][j].match(/([\d.]+)$/)
+                if (m && found.indexOf(m[1]) === -1) found.push(m[1])
+            }
+        }
+        return found.length ? found : null
+    } catch (e) { return null }
+}
+
+// Live amount/cost/effect lines for a buyable, including what the
+// *next* purchase costs and does. Shared by the generic fallback
+// and the hand-written B/E buyable formulas.
+function ftBuyableLive(layer, id) {
+    var item = layers[layer].buyables[id]
+    var tmpB = (tmp[layer] && tmp[layer].buyables && tmp[layer].buyables[id]) || {}
+    var amt = ftBuyableNum(getBuyableAmount(layer, id)) || n(0)
+    // Compute cost/effect/base live at the current amount rather than
+    // trusting tmp, whose buyable values can go stale between purchases.
+    var costD = ftBuyableEval(item, "cost", amt)
+    if (!costD) costD = ftBuyableNum(tmpB.cost)
+    var effD = ftBuyableEval(item, "effect", amt)
+    if (!effD) effD = ftBuyableNum(tmpB.effect)
+    var baseD = null
+    if (item.base !== undefined && item.base !== null) {
+        baseD = isFunction(item.base) ? ftBuyableEval(item, "base") : ftBuyableNum(item.base)
+        if (!baseD) baseD = ftBuyableNum(tmpB.base)
+    }
+    var nextAmt = amt.add(1)
+    var nextCost = ftBuyableEval(item, "cost", nextAmt)
+    var nextEff = ftBuyableEval(item, "effect", nextAmt)
+    var curr = ""
+    try {
+        if (item.currencyDisplayName) curr = guideStripText(run(item.currencyDisplayName, item))
+        if (!curr && layer === "F" && !(item.currencyDisplayName)) curr = upg("F", 55) ? "F" : "F1"
+        if (!curr) curr = tmp[layer].resource
+    } catch (e) { curr = tmp[layer] ? tmp[layer].resource : layer }
+
+    var parts = []
+    var limitD = null
+    if (item.purchaseLimit !== undefined && item.purchaseLimit !== null) {
+        limitD = isFunction(item.purchaseLimit) ? ftBuyableEval(item, "purchaseLimit") : ftBuyableNum(item.purchaseLimit)
+    }
+    if (!limitD) limitD = ftBuyableNum(tmpB.purchaseLimit)
+    if (limitD && !isFinite(limitD.toNumber())) limitD = null
+    parts.push("Amount: x = " + ftFmt(amt) + (limitD ? " / " + ftFmt(limitD) + " max" : ""))
+    if (costD) {
+        var costLine = "Cost (next purchase): " + ftFmt(costD) + " " + curr
+        if (nextCost && costD.gt(0)) costLine += "<br>Cost after that (x+1): " + ftFmt(nextCost) + " " + curr + " (×" + ftFmt(nextCost.div(costD)) + " per purchase here)"
+        parts.push(costLine)
+    }
+    if (baseD) parts.push("Base: " + ftFmt(baseD))
+    if (effD) {
+        var effLine = "Effect now: " + ftFmt(effD)
+        if (nextEff) {
+            effLine += "<br>Effect after next purchase (x+1): " + ftFmt(nextEff)
+            if (effD.gt(0) && !nextEff.eq(effD)) effLine += " (×" + ftFmt(nextEff.div(effD)) + ")"
+        }
+        parts.push(effLine)
+    }
+    // Scaling summary: detect effect = base^x from the live ratio,
+    // and the cost exponent pattern from the cost function source.
+    var scaling = []
+    try {
+        if (baseD && effD && nextEff && effD.gt(0) && !baseD.eq(1)) {
+            var ratio = nextEff.div(effD)
+            if (ratio.sub(baseD).abs().lt("1e-9")) scaling.push("effect = base<sup>x</sup>")
+        }
+    } catch (e) {}
+    try {
+        var pexps = ftBuyableCostExponent(item)
+        var pexp = null
+        if (pexps && pexps.length === 1) pexp = pexps[0]
+        else if (pexps && pexps.length > 1 && costD && nextCost && costD.gt(0) && nextCost.gt(0)) {
+            // Several branches exist: pick the exponent whose predicted
+            // cost-growth ratio matches the live costs at x, x+1, x+2.
+            var cost2 = ftBuyableEval(item, "cost", amt.add(2))
+            var xn = amt.toNumber()
+            if (cost2 && cost2.gt(0) && isFinite(xn) && xn < 1e15) {
+                var r1 = nextCost.log10().sub(costD.log10())
+                var r2 = cost2.log10().sub(nextCost.log10())
+                if (r1.gt(0) && r2.gt(0)) {
+                    var actualR = r2.div(r1).toNumber()
+                    var bestErr = null
+                    for (var ci = 0; ci < pexps.length; ci++) {
+                        var cp = parseFloat(pexps[ci])
+                        var den = Math.pow(xn + 1, cp) - Math.pow(xn, cp)
+                        if (!den) continue
+                        var predR = (Math.pow(xn + 2, cp) - Math.pow(xn + 1, cp)) / den
+                        var err = Math.abs(predR - actualR) / Math.max(1, Math.abs(actualR))
+                        if (bestErr === null || err < bestErr) { bestErr = err; pexp = pexps[ci] }
+                    }
+                    if (bestErr !== null && bestErr > 0.05) pexp = null
+                }
+            }
+        }
+        if (pexp) scaling.push("cost grows as c<sup>x^" + pexp + "</sup>")
+    } catch (e) {}
+    if (scaling.length) parts.push("Scaling: " + scaling.join(" • "))
+    return parts.join("<br>")
+}
+
 function fallbackBuyableTooltip(layer, id) {
     var item = layers[layer].buyables[id]
-    var amt = n(0), cost = "", eff = "", base = ""
-    try { amt = getBuyableAmount(layer, id) } catch (e) {}
-    try { cost = ftFmt(tmp[layer].buyables[id].cost) } catch (e) {}
-    try { eff = ftFmt(tmp[layer].buyables[id].effect) } catch (e) {}
-    try { if (item.base) base = ftFmt(tmp[layer].buyables[id].base) } catch (e) {}
-    var parts = ["Formula: cost(x) = " + cost + " " + tmp[layer].resource + " at x = " + ftFmt(amt)]
-    if (base !== "") parts.push("base = " + base)
-    if (eff !== "") parts.push("effect(x) = " + eff + "x at x = " + ftFmt(amt))
     var improvers = scanFormulaImprovers(
         [item.actualCostFunction || item.cost, item.actualEffectFunction || item.effect, item.base],
         layer, "buyables", id)
-    return parts.join("<br>") + improverSuffix(improvers)
+    return ftBuyableLive(layer, id) + improverSuffix(improvers)
 }
 
 function fallbackChallengeTooltip(layer, id) {
@@ -615,6 +738,147 @@ reg("E", "upgrades", 102, function () {
 })
 reg("E", "upgrades", 104, function () {
     return "E49: max(Ek,1)<sup>1.5</sup><br>Currently: " + ftFmt(upgradeEffect("E", 104)) + "x"
+})
+
+// ----- B/E buyables: symbolic formulas (live values appended) -----
+function bbCostDivisors() {
+    var s = ""
+    if (mil("B", 1)) s += " ÷ B26 eff"
+    if (mil("Z", 2)) s += " ÷10"
+    if (hasChallenge("E", 31)) s += " ÷ Ec5 reward eff"
+    if (player.Z.points.gte(11)) s += " ÷ ekf"
+    return s
+}
+function bbCostText(C, P, M) {
+    return C + "<sup>(x^" + P + ")</sup>" + (String(M) !== "1" ? " × " + M : "") + bbCostDivisors() + " B"
+}
+reg("B", "buyables", 11, function (l, id) {
+    var C = "4", M = "1e38"
+    if (upg("B", 43)) M = "1e30"
+    if (upg("B", 53)) M = "1e20"
+    if (upg("B", 65)) M = "1e10"
+    if (upg("A", 65)) { C = "3.5"; M = "1e5" }
+    if (upg("B", 82)) { C = "3"; M = "1" }
+    if (mil("Z", 6)) { C = "2.8"; M = "1" }
+    if (upg("E", 43)) { C = "2.7"; M = "1" }
+    if (upg("E", 73)) { C = "2.6"; M = "1" }
+    if (mil("Z", 23)) { C = "2.5"; M = "1" }
+    return "Bb1: cost = " + bbCostText(C, "1.1", M) + "<br>effect(A) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("B", "buyables", 12, function (l, id) {
+    var C = "10", M = "1e40"
+    if (upg("B", 43)) M = "1e30"
+    if (upg("B", 65)) M = "1e20"
+    if (upg("A", 65)) M = "1e10"
+    if (upg("B", 82)) { C = "9"; M = "1" }
+    if (mil("Z", 6)) { C = "8"; M = "1" }
+    if (upg("E", 43)) { C = "7.5"; M = "1" }
+    if (upg("E", 73)) { C = "7"; M = "1" }
+    if (mil("Z", 23)) { C = "2.5"; M = "1" }
+    return "Bb2: cost = " + bbCostText(C, "1.1", M) + "<br>effect(B) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("B", "buyables", 21, function (l, id) {
+    var C = "10", M = "1e41"
+    if (upg("B", 65)) M = "1e30"
+    if (upg("A", 65)) M = "1e20"
+    if (mil("Z", 6)) { C = "10"; M = "1" }
+    if (mil("Z", 8)) { C = "9"; M = "1" }
+    if (upg("F", 35)) { C = "3.6"; M = "1" }
+    if (mil("Z", 21)) { C = "2.6"; M = "1" }
+    if (mil("Z", 23)) { C = "2.5"; M = "1" }
+    var ef = "((x/1.3+1)<sup>0.6</sup>+5)/6"
+    if (upg("B", 51)) ef = "((x/1.25+1)<sup>0.6</sup>+3.5)/4.5"
+    if (upg("A", 55)) ef = "((x/1.23+1)<sup>0.6</sup>)/4+0.75"
+    if (mil("Z", 21)) ef = "(x+1)<sup>0.7</sup>/5+0.8"
+    if (mil("Z", 23)) ef = "(x+1)<sup>0.7</sup>"
+    var mods = ftIf(hasChallenge("F", 11), " × (1+Fc1 eff/100)") + ftIf(upg("F", 35), ", then (eff−1)×1.05+1")
+        + ((inChallenge("A", 41) || inChallenge("E", 31) || inChallenge("E", 42)) ? " — currently nerfed to 1" : "")
+    return "Bb3: cost = " + bbCostText(C, "1.1", M) + "<br>effect (exponent) = " + ef + mods + "<br>" + ftBuyableLive(l, id)
+})
+reg("B", "buyables", 22, function (l, id) {
+    var C = "20", M = "1e49"
+    if (upg("B", 65)) { C = "10"; M = "1e40" }
+    if (upg("A", 65)) { C = "10"; M = "1e30" }
+    if (mil("Z", 6)) { C = "10"; M = "1" }
+    if (upg("F", 35)) { C = "4.9"; M = "1" }
+    if (mil("Z", 21)) { C = "2.6"; M = "1" }
+    if (mil("Z", 23)) { C = "2.5"; M = "1" }
+    var ef = "((x/1.3+1)<sup>0.7</sup>+5)/6"
+    if (upg("A", 55)) ef = "((x/1.26+1)<sup>0.7</sup>)/5+0.8"
+    if (mil("Z", 21)) ef = "(x+1)<sup>0.7</sup>/5+0.8"
+    if (mil("Z", 23)) ef = "(x+1)<sup>0.7</sup>"
+    var mods = ftIf(hasChallenge("F", 11), " × (1+Fc1 eff/100)") + ftIf(upg("F", 35), ", then (eff−1)×1.05+1")
+        + ((inChallenge("A", 41) || inChallenge("E", 31) || inChallenge("E", 42)) ? " — currently nerfed to 1" : "")
+    return "Bb4: cost = " + bbCostText(C, "1.1", M) + "<br>effect (exponent) = " + ef + mods + "<br>" + ftBuyableLive(l, id)
+})
+reg("B", "buyables", 23, function (l, id) {
+    var C = "1234", P = "1.2", M = "1e115"
+    if (upg("B", 75)) { C = mil("Z", 3) ? "1000" : "1111"; M = mil("Z", 3) ? "1e50" : "1e100" }
+    if (upg("A", 65)) { C = mil("Z", 3) ? "1000" : "1111"; M = mil("Z", 3) ? "1e25" : "1e50" }
+    if (mil("Z", 6)) { C = "1000"; M = "1" }
+    if (upg("E", 62)) { C = "900"; M = "1" }
+    if (upg("D", 44)) { C = "800"; M = "1" }
+    if (upg("F", 35)) { C = "700"; M = "1" }
+    if (mil("Z", 23)) { C = "2.5"; P = "1.1"; M = "1" }
+    var ef = "((x/40+1)<sup>0.7</sup>−1)"
+    if (player.Z.points.gte(9)) ef = "((x/20+1)<sup>0.5</sup>−1)"
+    if (player.Z.points.gte(10)) ef = "((x/5+1)<sup>1/3</sup>−1)"
+    if (player.Z.points.gte(12)) ef = "((x/2+1)<sup>0.25</sup>−1)"
+    if (player.Z.points.gte(24)) ef = "x<sup>0.2</sup>/1000 (+1 at the end)"
+    var mods = " × Gb3 eff"
+    if (upg("A", 63)) mods += " ×2 (A28)"
+    if (upg("E", 34)) mods += " ×1.2 (E14)"
+    if (upg("E", 45)) mods += " ×1.1 (E20)"
+    if (upg("E", 53)) mods += " ×1.1 (E23)"
+    if (mil("F", 7)) mods += " ×1.025 (Fm8)"
+    if (hasChallenge("F", 11)) mods += " × (1+Fc1 eff/100)"
+    if (upg("F", 33)) mods += " × (1+F18 eff/100)"
+    if (upg("F", 41)) mods += " ×1.03 (F21)"
+    if (inChallenge("E", 41)) mods += " ×0.4 (in Ec7)"
+    if (inChallenge("A", 41) || inChallenge("E", 42)) mods += " — currently nerfed to 0"
+    if (player.Z.points.gte(24) && upg("G", 25)) mods += ", then ^G10 eff"
+    return "Bb5: cost = " + bbCostText(C, P, M) + "<br>effect (boosts Bb1-2 base) = " + ef + mods + "<br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 11, function (l, id) {
+    return "Eb1: cost = 2<sup>(x^1.1)</sup>" + (upg("E", 54) ? "" : " ×1000") + ftIf(hasChallenge("E", 41), " ÷ Ec7 eff") + " E<br>effect(A) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 12, function (l, id) {
+    return "Eb2: cost = 3<sup>(x^1.1)</sup>" + (upg("E", 54) ? "" : " ×1000") + ftIf(hasChallenge("E", 41), " ÷ Ec7 eff") + " E<br>effect(B) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 13, function (l, id) {
+    return "Eb3: cost = 5<sup>(x^1.1)</sup>" + (upg("E", 54) ? "" : " ×40000") + ftIf(hasChallenge("E", 41), " ÷ Ec7 eff") + " E<br>effect(C/D) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 21, function (l, id) {
+    var divs = ""
+    if (mil("Z", 9)) divs += " ÷100"
+    if (mil("Z", 13)) divs += " ÷1e10"
+    if (upg("C", 34)) divs += " ÷1e11 (C14)"
+    if (upg("E", 94)) divs += " ÷1e10 (E44)"
+    if (hasChallenge("E", 41)) divs += " ÷ Ec7 eff"
+    var mods = ftIf(upg("F", 22), ", then (eff−1)×1.1+1 (F11)") + ftIf(upg("F", 23), ", then (eff−1)×1.1+1 (F12)") + ftIf(upg("F", 35), ", then (eff−1)×1.08+1 (F15)")
+        + ((inChallenge("E", 31) || inChallenge("E", 42)) ? " — currently nerfed to 1" : inChallenge("E", 41) ? " — currently (eff−1)×0.4+1 (in Ec7)" : "")
+    return "Eb4: cost = 25<sup>(x^1.1)</sup> ×1e33" + divs + " E<br>effect (exponent) = ((x/1.6+1)<sup>0.6</sup>)/5+0.8" + mods + "<br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 31, function (l, id) {
+    var M = player.Z.points.gte(14) ? "1" : player.Z.points.gte(11) ? "1e20" : "1e30"
+    return "Eb5: cost = 2<sup>(x^1.2)</sup>" + (M !== "1" ? " ×" + M : "") + " E<br>effect(Em) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 32, function (l, id) {
+    var M = player.Z.points.gte(14) ? "1" : player.Z.points.gte(11) ? "1e21" : "1e34"
+    return "Eb6: cost = 5<sup>(x^1.2)</sup>" + (M !== "1" ? " ×" + M : "") + " E<br>effect(Em) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 33, function (l, id) {
+    var M = player.Z.points.gte(14) ? "1" : player.Z.points.gte(11) ? "1e22" : "1e38"
+    return "Eb7: cost = " + (upg("E", 93) ? "9" : "10") + "<sup>(x^1.2)</sup>" + (M !== "1" ? " ×" + M : "") + " E<br>effect(Em) = base<sup>x</sup><br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 41, function (l, id) {
+    return "Eb8: cost = 10<sup>(x^1.2)</sup> ×1e24 E<br>effect(Ek) = base<sup>x</sup> (base 2, further multiplied by Ekeffect)<br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 42, function (l, id) {
+    return "Eb9: cost = 10<sup>(x^1.2)</sup> ×1e40 E<br>effect(Ek) = base<sup>x</sup> (further multiplied by Ekeffect)<br>" + ftBuyableLive(l, id)
+})
+reg("E", "buyables", 22, function (l, id) {
+    return "Eb10: cost = (1e6)<sup>(x^1.5)</sup> ×1e330 E<br>effect = ((x/6+1)<sup>0.7</sup>−1)" + ftIf(upg("G", 22), "<sup>G7 eff</sup> (G7)") + " × Gb3 eff<br>" + ftBuyableLive(l, id)
 })
 
 // ----- Challenges: reward formulas (penalty/goal come from fallback text) -----
