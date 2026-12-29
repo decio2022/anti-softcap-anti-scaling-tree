@@ -208,6 +208,7 @@ function load() {
 	changeTreeQuality();
 	updateLayers();
 	setupModInfo();
+	installFormulaTooltips();
 
 	setupTemp();
 	updateTemp();
