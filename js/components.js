@@ -615,6 +615,35 @@ function loadVue() {
 		`
 	})
 
+	// Floating AI guide widget (see js/technical/guideAI.js):
+	// always-available step-by-step guidance based on current progress.
+	Vue.component('guide-panel', {
+		data() { return { open: true }},
+		computed: {
+			guide() { return guideNextSteps() }
+		},
+		template: `
+		<div class="guideWidget" v-if="!(tmp.gameEnded && !player.keepGoing)">
+			<button v-if="!open" class="guideToggle" v-on:click="open = true"><b>🤖 AI Guide — {{guide.completion.done}}/{{guide.completion.total}}</b><small>Next: {{guide.current}}</small></button>
+			<div v-else class="guidePanel">
+				<div class="guideHeader"><span><b>🤖 AI Guide</b></span><button class="guideHide" v-on:click="open = false">Hide</button></div>
+				<div class="guideCompletion">
+					<div class="guideCompletionText">Completion: <b>{{guide.completion.done}}/{{guide.completion.total}}</b> steps — {{guide.completion.remaining}} remaining to endgame ({{guide.completion.percent}}%)</div>
+					<div class="guideBarOuter"><div class="guideBarInner" v-bind:style="{width: guide.completion.percent + '%'}"></div></div>
+					<div class="guideBreakdown" v-if="guide.completion.breakdown">{{guide.completion.breakdown}}</div>
+				</div>
+				<div class="guideCurrentLabel">Next step:</div>
+				<div class="guideCurrent">{{guide.current}}</div>
+				<ol class="guideSteps">
+					<li v-for="(step, i) in guide.steps" v-bind:key="i">{{step}}</li>
+				</ol>
+				<div class="guideProgress">{{guide.progress}}</div>
+				<div class="guideTip" v-if="guide.tip">{{guide.tip}}</div>
+			</div>
+		</div>
+		`
+	})
+
 	// Updates the value in player[layer][data[0]], options are an array in data[1]
 	Vue.component('drop-down', {
 		props: ['layer', 'data'],
@@ -708,6 +737,7 @@ function loadVue() {
 			sandboxGrantUpgrades,
 			sandboxRemoveUpgrades,
 			sandboxGrantAllUpgrades,
+			guideNextSteps,
 		},
 	})
 }
