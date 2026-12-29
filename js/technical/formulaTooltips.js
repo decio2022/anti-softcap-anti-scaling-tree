@@ -197,29 +197,29 @@ function resetGainFormulaTooltip(layer) {
     try {
         if (!layers[layer] || !tmp[layer] || tmp[layer].type === "none") return ""
         var L = layers[layer], T = tmp[layer]
-        var res = T.resource, baseName = T.baseResource, baseAmt = T.baseAmount
+        var res = T.resource, baseAmt = T.baseAmount
         // tmp normally evaluates these, but be defensive if a layer
         // defines them as functions that setupTemp has not run yet.
         try { if (isFunction(res)) res = run(res, L) } catch (e) {}
-        try { if (isFunction(baseName)) baseName = run(baseName, L) } catch (e) {}
         try { if (isFunction(baseAmt)) baseAmt = run(baseAmt, L) } catch (e) {}
         var neOne = function (v) { try { return v !== undefined && v !== null && !n(v).eq(1) } catch (e) { return false } }
         var sources = [L.gainMult, L.gainExp, L.exponent, L.requires, L.baseAmount, L.base, L.softcap, L.directMult, L.getResetGain]
         var improvers = scanFormulaImprovers(sources, layer, "reset", 0)
         var formula = ""
-        var currently = "Currently: " + ftFmtWhole(baseAmt) + " " + baseName + ", req " + ftFmtWhole(T.requires) + ", exp " + ftFmt(T.exponent)
-            + ", mult " + ftFmt(T.gainMult) + ", gainExp " + ftFmt(T.gainExp) + "<br>"
-            + "Gain: <b>" + ftFmtWhole(T.resetGain) + "</b> " + res
+        // No "Currently:" summary line: the formula above already
+        // shows the live base/req/exp/mult/gainExp numbers, and the
+        // Gain line below shows the resulting gain.
+        var gainLine = "Gain: <b>" + ftFmtWhole(T.resetGain) + "</b> " + res
         if (T.type === "static") {
             // mirrors getResetGain: (log_base(max(baseAmt/req/mult,1)) * gainExp)^(1/exp) * directMult, floored, -current + 1
             formula = "Reset gain (static):<br>"
                 + "gain = floor( (log<sub>" + ftFmt(T.base) + "</sub>(max(" + ftFmtWhole(baseAmt) + " / " + ftFmtWhole(T.requires) + " / " + ftFmt(T.gainMult) + ", 1))"
                 + " × " + ftFmt(T.gainExp) + ")<sup>1/" + ftFmt(T.exponent) + "</sup>"
                 + (neOne(T.directMult) ? " × " + ftFmt(T.directMult) : "")
-                + " ) − " + res + " + 1<br>" + currently
+                + " ) − " + res + " + 1<br>" + gainLine
         } else if (T.type === "custom" || isFunction(L.getResetGain)) {
             formula = "Reset gain (custom formula):<br>"
-                + "gain = getResetGain() for " + res + " (defined by this layer)<br>" + currently
+                + "gain = getResetGain() for " + res + " (defined by this layer)<br>" + gainLine
         } else {
             // normal (default TMT formula, mirrors getResetGain in game.js)
             var soft = ""
@@ -230,7 +230,7 @@ function resetGainFormulaTooltip(layer) {
             formula = "Reset gain (normal):<br>"
                 + "gain = floor( (" + ftFmtWhole(baseAmt) + " / " + ftFmtWhole(T.requires) + ")<sup>" + ftFmt(T.exponent) + "</sup>"
                 + " × " + ftFmt(T.gainMult) + "<sup>" + ftFmt(T.gainExp) + "</sup>"
-                + (neOne(T.directMult) ? " × " + ftFmt(T.directMult) : "") + " )" + soft + "<br>" + currently
+                + (neOne(T.directMult) ? " × " + ftFmt(T.directMult) : "") + " )" + soft + "<br>" + gainLine
         }
         return formula + improverSuffix(improvers)
     } catch (e) { return "" }
