@@ -8,6 +8,34 @@
 	border-color: rgba(0, 0, 0, 0.125);
 }
 
+/* Hovering the reset button must not grow/move it (.can:hover
+   scales it in general-style.css): the formula tooltip is a child
+   of the button, so scaling the button also moved/scaled the
+   tooltip and made it hard to read. */
+.reset.can:hover, .reset:hover {
+	transform: none;
+}
+
+/* Reset formula shown in place of the reset button when the
+   layer's gain is auto-generated (passive generation on).
+   Styled like the hover tooltip, but always visible. */
+.resetFormulaDisplay {
+	display: inline-block;
+	text-align: left;
+	width: 340px;
+	max-width: 90vw;
+	margin: 5px auto;
+	padding: 7px;
+	font-family: "Lucida Console", "Courier New", monospace;
+	font-size: 14px;
+	line-height: 1.2;
+	background-color: var(--background_tooltip);
+	color: var(--points);
+	border: 4px solid;
+	border-color: rgba(0, 0, 0, 0.125);
+	border-radius: 10px;
+}
+
 .tabButton {
 	background-color: transparent;
 	color: var(--color);
@@ -67,6 +95,28 @@
     border-width: 5px;
     border-style: solid;
     border-color: var(--background_tooltip) transparent transparent transparent;
+}
+
+/* The reset (prestige) button's formula tooltip appears on the
+   right side of the button instead of above it. Vertically
+   centered alongside the button, with the arrow pointing left
+   back toward the button. */
+.reset .tooltip {
+    left: calc(100% + 10px);
+    bottom: auto;
+    top: 50%;
+    margin: 0;
+    transform: translateY(-50%);
+}
+
+.reset .tooltip::after {
+    top: 50%;
+    bottom: auto;
+    left: auto;
+    right: 100%;
+    margin-left: 0;
+    margin-top: -5px;
+    border-color: transparent var(--background_tooltip) transparent transparent;
 }
 
 /* Horizontal/vertical lines */
