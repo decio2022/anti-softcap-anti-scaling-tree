@@ -36,6 +36,33 @@
 	border-radius: 10px;
 }
 
+/* Sandbox layer panel */
+.sandboxPanel {
+	max-width: 980px;
+	margin: 0 auto;
+	text-align: left;
+}
+
+.sandboxPanel table {
+	margin: 0 auto;
+	border-collapse: collapse;
+}
+
+.sandboxPanel td {
+	padding: 3px 8px;
+	vertical-align: middle;
+}
+
+.sandboxPanel .sandboxInput {
+	width: 220px;
+	max-width: 60vw;
+}
+
+.sandboxPanel .sandboxOwned {
+	max-width: 300px;
+	word-break: break-all;
+}
+
 .tabButton {
 	background-color: transparent;
 	color: var(--color);
