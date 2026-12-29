@@ -28,6 +28,7 @@
 	<script src="js/utils.js"></script>
 	<script src="js/utils/easyAccess.js"></script>
 	<script src="js/technical/formulaTooltips.js"></script>
+	<script src="js/technical/guideAI.js"></script>
 	<script src="js/technical/systemComponents.js"></script>
 	<script src="js/components.js"></script>
 	<script src="js/technical/canvas.js"></script>
@@ -101,6 +102,8 @@
 			</div>
 		</div>
 		
+		<guide-panel></guide-panel>
+
 		<div v-if="!(tmp.gameEnded && !player.keepGoing) && (player.tab === 'none' || tmp.other.splitScreen)" id="treeTab"  onscroll="resizeCanvas()" 
 			v-bind:class="{ fullWidth: (player.tab == 'none' || player.navTab == 'none'), col: (player.tab !== 'none' && player.navTab !== 'none'), left: (player.tab !== 'none' && player.navTab !== 'none')}">
 			<br><br><br><br>
